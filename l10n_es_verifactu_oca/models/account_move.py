@@ -7,6 +7,7 @@ from collections import OrderedDict
 from datetime import datetime
 
 import pytz
+from stdnum.es import nif as es_nif
 
 from odoo import api, fields, models
 from odoo.exceptions import UserError
@@ -239,9 +240,14 @@ class AccountMove(models.Model):
         }
         if self.move_type == "out_refund":
             inv_dict["TipoRectificativa"] = self.verifactu_refund_type
-            if self.verifactu_refund_type == "I":
+            origin = self.reversed_entry_id
+            # El XSD de la AEAT exige al menos un IDFacturaRectificada si el
+            # bloque FacturasRectificadas aparece: con una lista vacía zeep genera
+            # <FacturasRectificadas/> y la AEAT rechaza el envío entero (Fault).
+            # Las devoluciones del TPV hechas como venta en negativo no tienen
+            # factura de origen: se omite el bloque, que es opcional.
+            if self.verifactu_refund_type == "I" and origin:
                 inv_dict["FacturasRectificadas"] = []
-                origin = self.reversed_entry_id
                 if origin:
                     orig_document_date = self._get_verifactu_date(
                         origin._get_document_date()
@@ -431,6 +437,16 @@ class AccountMove(models.Model):
         self.ensure_one()
         receiver = self._aeat_get_partner()
         country_code, identifier_type, identifier = receiver._parse_aeat_vat_info()
+        if (
+            not country_code
+            and identifier
+            and not receiver.aeat_identification_type
+            and es_nif.is_valid(identifier)
+        ):
+            # Cliente sin país y NIF sin prefijo: _parse_aeat_vat_info lo da por
+            # extranjero (IDOtro tipo 04 sin CodigoPais) y la AEAT lo rechaza con
+            # el error 1100. Un NIF/NIE/CIF español válido se envía como NIF.
+            identifier_type = ""
         if identifier:
             identifier = "".join(e for e in identifier if e.isalnum()).upper()
         else:
@@ -447,7 +463,7 @@ class AccountMove(models.Model):
             "IDDestinatario": {
                 "NombreRazon": receiver.name,
                 "IDOtro": {
-                    "CodigoPais": receiver.country_id.code,
+                    "CodigoPais": receiver.country_id.code or country_code or None,
                     "IDType": identifier_type,
                     "ID": identifier,
                 },
