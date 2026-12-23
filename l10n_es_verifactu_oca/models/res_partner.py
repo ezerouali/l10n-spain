@@ -7,6 +7,14 @@ from odoo import api, fields, models
 class ResPartner(models.Model):
     _inherit = "res.partner"
 
+    # La AEAT pide IDType 07 «No censado» (con CodigoPais ES) cuando el NIF/NIE
+    # del destinatario no está en su censo (error 1239). l10n_es_aeat solo ofrece
+    # 03-05 en la ficha.
+    aeat_identification_type = fields.Selection(
+        selection_add=[("07", "No censado (NIF/NIE no registrado en la AEAT)")],
+        ondelete={"07": "set null"},
+    )
+
     verifactu_enabled = fields.Boolean(
         compute="_compute_aeat_sending_enabled", string="VERI*FACTU enabled"
     )

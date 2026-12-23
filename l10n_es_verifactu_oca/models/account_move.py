@@ -454,6 +454,15 @@ class AccountMove(models.Model):
             identifier_type = "06"
         if identifier_type == "":
             return {"IDDestinatario": {"NombreRazon": receiver.name, "NIF": identifier}}
+        if identifier_type == "07":
+            # No censado: CodigoPais debe ser ES y el ID va sin prefijo (error 1126).
+            identifier = identifier[2:] if identifier.startswith("ES") else identifier
+            return {
+                "IDDestinatario": {
+                    "NombreRazon": receiver.name,
+                    "IDOtro": {"CodigoPais": "ES", "IDType": "07", "ID": identifier},
+                }
+            }
         if (
             receiver._map_aeat_country_code(country_code)
             in receiver._get_aeat_europe_codes()
